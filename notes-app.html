@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Notes — Vanilla HTML/JS</title>
+  <!-- Intentionally minimal: no external libraries, no styling required -->
+</head>
+<body>
+  <header>
+    <h1>Notes</h1>
+  </header>
+
+  <section aria-label="Create or edit note">
+    <form id="note-form">
+      <input type="hidden" id="note-id" />
+
+      <div>
+        <label for="title">Title</label><br />
+        <input id="title" name="title" type="text" placeholder="Note title" required />
+      </div>
+
+      <div>
+        <label for="content">Content</label><br />
+        <textarea id="content" name="content" rows="8" placeholder="Write your note..." required></textarea>
+      </div>
+
+      <div>
+        <button type="submit" id="save-btn">Save Note</button>
+        <button type="button" id="new-btn">New</button>
+        <button type="button" id="delete-btn" disabled>Delete</button>
+      </div>
+    </form>
+  </section>
+
+  <hr />
+
+  <section aria-label="Find and list notes">
+    <div>
+      <label for="search">Search</label><br />
+      <input id="search" type="search" placeholder="Search in titles and content" />
+    </div>
+
+    <div>
+      <button type="button" id="export-btn">Export JSON</button>
+      <input type="file" id="import-file" accept="application/json" style="display:none" />
+      <button type="button" id="import-btn">Import JSON</button>
+    </div>
+
+    <h2>All Notes</h2>
+    <ul id="notes-list" aria-live="polite"></ul>
+  </section>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'notesApp.notes.v1';
+
+      /** @type {Array<{id:string,title:string,content:string,updated:number}>} */
+      let notes = [];
+
+      // Elements
+      const form = document.getElementById('note-form');
+      const idInput = document.getElementById('note-id');
+      const titleInput = document.getElementById('title');
+      const contentInput = document.getElementById('content');
+      const saveBtn = document.getElementById('save-btn');
+      const newBtn = document.getElementById('new-btn');
+      const deleteBtn = document.getElementById('delete-btn');
+      const searchInput = document.getElementById('search');
+      const listEl = document.getElementById('notes-list');
+      const exportBtn = document.getElementById('export-btn');
+      const importBtn = document.getElementById('import-btn');
+      const importFile = document.getElementById('import-file');
+
+      // Utilities
+      function load() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          notes = raw ? JSON.parse(raw) : [];
+        } catch (e) {
+          console.error('Failed to load notes:', e);
+          notes = [];
+        }
+      }
+
+      function persist() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+      }
+
+      function fmtDate(ts) {
+        const d = new Date(ts);
+        return d.toLocaleString();
+      }
+
+      function clearForm() {
+        idInput.value = '';
+        titleInput.value = '';
+        contentInput.value = '';
+        deleteBtn.disabled = true;
+        titleInput.focus();
+      }
+
+      function currentId() {
+        return idInput.value || null;
+      }
+
+      function upsertNote(note) {
+        const i = notes.findIndex(n => n.id === note.id);
+        if (i === -1) {
+          notes.unshift(note); // newest first
+        } else {
+          notes[i] = note;
+          // move updated note to the top
+          notes.sort((a, b) => b.updated - a.updated);
+        }
+        persist();
+        render();
+      }
+
+      function deleteNote(id) {
+        const i = notes.findIndex(n => n.id === id);
+        if (i !== -1) {
+          notes.splice(i, 1);
+          persist();
+          render();
+        }
+      }
+
+      function render(filter = '') {
+        const q = filter.trim().toLowerCase();
+        listEl.innerHTML = '';
+        const view = q
+          ? notes.filter(n =>
+              n.title.toLowerCase().includes(q) ||
+              n.content.toLowerCase().includes(q)
+            )
+          : notes;
+
+        if (view.length === 0) {
+          const li = document.createElement('li');
+          li.textContent = q ? 'No matching notes.' : 'No notes yet. Create one above!';
+          listEl.appendChild(li);
+          return;
+        }
+
+        for (const n of view) {
+          const li = document.createElement('li');
+          li.setAttribute('data-id', n.id);
+          const title = document.createElement('strong');
+          title.textContent = n.title || '(Untitled)';
+          const meta = document.createElement('small');
+          meta.textContent = ' — ' + fmtDate(n.updated);
+          const preview = document.createElement('div');
+          preview.textContent = (n.content || '').slice(0, 120);
+
+          li.appendChild(title);
+          li.appendChild(meta);
+          li.appendChild(document.createElement('br'));
+          li.appendChild(preview);
+          li.style.cursor = 'pointer';
+          listEl.appendChild(li);
+        }
+      }
+
+      function loadIntoEditor(id) {
+        const n = notes.find(n => n.id === id);
+        if (!n) return;
+        idInput.value = n.id;
+        titleInput.value = n.title;
+        contentInput.value = n.content;
+        deleteBtn.disabled = false;
+        titleInput.focus();
+      }
+
+      // Event listeners
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = currentId() || String(Date.now());
+        const title = titleInput.value.trim();
+        const content = contentInput.value.trim();
+        if (!title && !content) {
+          alert('Please write a title or content.');
+          return;
+        }
+        const note = { id, title, content, updated: Date.now() };
+        upsertNote(note);
+        idInput.value = note.id; // keep selection after save
+        deleteBtn.disabled = false;
+      });
+
+      newBtn.addEventListener('click', () => {
+        clearForm();
+      });
+
+      deleteBtn.addEventListener('click', () => {
+        const id = currentId();
+        if (!id) return;
+        if (confirm('Delete this note?')) {
+          deleteNote(id);
+          clearForm();
+        }
+      });
+
+      searchInput.addEventListener('input', () => {
+        render(searchInput.value);
+      });
+
+      listEl.addEventListener('click', (e) => {
+        const li = e.target.closest('li[data-id]');
+        if (!li) return;
+        const id = li.getAttribute('data-id');
+        loadIntoEditor(id);
+      });
+
+      exportBtn.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(notes, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'notes-export.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      });
+
+      importBtn.addEventListener('click', () => importFile.click());
+      importFile.addEventListener('change', () => {
+        const file = importFile.files && importFile.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const arr = JSON.parse(String(ev.target.result));
+            if (!Array.isArray(arr)) throw new Error('Invalid file format');
+            // Merge by id (keep newest updated)
+            const map = new Map(notes.map(n => [n.id, n]));
+            for (const n of arr) {
+              if (!n || !n.id) continue;
+              const existing = map.get(n.id);
+              if (!existing || (n.updated || 0) > (existing.updated || 0)) {
+                map.set(n.id, {
+                  id: String(n.id),
+                  title: String(n.title || ''),
+                  content: String(n.content || ''),
+                  updated: Number(n.updated || Date.now()),
+                });
+              }
+            }
+            notes = Array.from(map.values()).sort((a,b)=>b.updated-a.updated);
+            persist();
+            render(searchInput.value);
+            alert('Import complete.');
+          } catch (err) {
+            alert('Failed to import file: ' + err.message);
+          } finally {
+            importFile.value = '';
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      // Init
+      load();
+      // newest first by updated time
+      notes.sort((a,b)=>b.updated-a.updated);
+      render();
+      clearForm();
+    })();
+  </script>
+</body>
+</html>

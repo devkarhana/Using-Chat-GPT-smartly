@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calendar App – Vanilla HTML/CSS/JS</title>
+  <style>
+    /* --- Minimal, clean styling. Delete this <style> block if you want zero CSS. --- */
+    :root { --bg:#0b1220; --card:#111a2b; --muted:#8aa1c1; --text:#ebf3ff; --accent:#89b4ff; }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif;background:var(--bg);color:var(--text)}
+    .app{max-width:1100px;margin:24px auto;padding:16px}
+    .topbar{display:flex;align-items:center;gap:12px}
+    .title{font-weight:700;font-size:24px;letter-spacing:.3px}
+    .calendar{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}
+    .card{background:var(--card);border:1px solid #1a2943;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .card h2{margin:0;padding:16px;font-size:16px;color:var(--muted);border-bottom:1px solid #1a2943}
+
+    /* Month header */
+    .monthbar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #1a2943}
+    .nav{display:flex;align-items:center;gap:8px}
+    button{border:1px solid #294066;background:#16243d;color:var(--text);padding:8px 12px;border-radius:10px;cursor:pointer}
+    button:hover{background:#1b2d4f}
+    .todaybtn{margin-left:auto}
+    .monthname{font-size:20px;font-weight:600}
+
+    /* Grid */
+    .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:12px}
+    .dow{color:var(--muted);text-align:center;font-size:12px;padding:6px 0}
+    .cell{min-height:92px;border:1px dashed #2a3e64;border-radius:12px;padding:8px;position:relative;cursor:pointer}
+    .cell:hover{background:#12203a}
+    .cell .date{font-size:12px;color:var(--muted)}
+    .faded{opacity:.4}
+    .today{outline:2px solid var(--accent)}
+    .events{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+    .pill{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:8px;padding:2px 6px;background:#1d3154;border:1px solid #2b4b85}
+
+    /* Right pane */
+    .pane{display:flex;flex-direction:column}
+    .pane .content{padding:12px}
+    .row{display:flex;gap:8px}
+    .row > *{flex:1}
+    input, textarea{width:100%;padding:8px 10px;border-radius:10px;border:1px solid #26406e;background:#0e1830;color:var(--text)}
+    label{font-size:12px;color:var(--muted)}
+    .spacer{height:8px}
+    .eventlist{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+    .item{display:flex;justify-content:space-between;align-items:center;border:1px solid #223a67;background:#0f1b34;border-radius:12px;padding:8px}
+    .item h4{margin:0;font-size:14px}
+    .item small{color:var(--muted)}
+    .empty{color:var(--muted);text-align:center;padding:16px}
+
+    @media (max-width: 900px){
+      .calendar{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="title">📅 Calendar App</div>
+    </div>
+
+    <div class="calendar">
+      <!-- Left: Calendar Grid -->
+      <section class="card">
+        <div class="monthbar">
+          <div class="nav">
+            <button id="prevBtn" aria-label="Previous month">◀</button>
+            <button id="nextBtn" aria-label="Next month">▶</button>
+          </div>
+          <div class="monthname" id="monthLabel">Month YYYY</div>
+          <button class="todaybtn" id="todayBtn">Today</button>
+        </div>
+
+        <div class="grid" id="dowRow"></div>
+        <div class="grid" id="calendarGrid" aria-live="polite"></div>
+      </section>
+
+      <!-- Right: Selected Day + Add Event -->
+      <aside class="card pane">
+        <h2>Selected day</h2>
+        <div class="content">
+          <div id="selectedDateLabel" style="font-weight:700;font-size:18px;">—</div>
+          <div class="spacer"></div>
+
+          <form id="eventForm">
+            <div class="row">
+              <div>
+                <label for="title">Title</label>
+                <input id="title" placeholder="e.g., Meeting with John" required />
+              </div>
+              <div>
+                <label for="time">Time</label>
+                <input id="time" type="time" />
+              </div>
+            </div>
+            <div class="spacer"></div>
+            <label for="notes">Notes</label>
+            <textarea id="notes" rows="3" placeholder="Optional details..."></textarea>
+            <div class="spacer"></div>
+            <button type="submit">Add event</button>
+          </form>
+
+          <div class="spacer"></div>
+          <h3 style="margin:8px 0 0 0;font-size:14px;color:var(--muted);">Events</h3>
+          <div id="eventList" class="eventlist"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // ===== Utilities =====
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmtDateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; // YYYY-MM-DD
+    const monthNames = [
+      'January','February','March','April','May','June','July','August','September','October','November','December'
+    ];
+    const dow = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+    // ===== State =====
+    let viewDate = new Date(); // month being viewed
+    let selectedDate = new Date(); // currently selected day
+
+    // Persist events in localStorage
+    function loadEvents(){
+      try { return JSON.parse(localStorage.getItem('calendarEvents')||'{}'); } catch{ return {}; }
+    }
+    function saveEvents(map){ localStorage.setItem('calendarEvents', JSON.stringify(map)); }
+
+    function getEventsFor(dateKey){
+      const all = loadEvents();
+      return all[dateKey] || [];
+    }
+
+    function addEvent(dateKey, evt){
+      const all = loadEvents();
+      all[dateKey] = all[dateKey] || [];
+      all[dateKey].push(evt);
+      saveEvents(all);
+    }
+
+    function deleteEvent(dateKey, idx){
+      const all = loadEvents();
+      if(!all[dateKey]) return;
+      all[dateKey].splice(idx,1);
+      if(all[dateKey].length===0) delete all[dateKey];
+      saveEvents(all);
+    }
+
+    // ===== Rendering =====
+    function renderDOW(){
+      const row = document.getElementById('dowRow');
+      row.innerHTML = '';
+      dow.forEach(d => {
+        const el = document.createElement('div');
+        el.className = 'dow';
+        el.textContent = d;
+        row.appendChild(el);
+      });
+    }
+
+    function daysInMonth(year, month){
+      return new Date(year, month+1, 0).getDate();
+    }
+
+    function renderCalendar(){
+      const grid = document.getElementById('calendarGrid');
+      grid.innerHTML = '';
+
+      const y = viewDate.getFullYear();
+      const m = viewDate.getMonth();
+      document.getElementById('monthLabel').textContent = `${monthNames[m]} ${y}`;
+
+      const firstDay = new Date(y, m, 1).getDay();
+      const totalDays = daysInMonth(y, m);
+
+      // Previous month's trailing days to start on Sunday
+      const prevMonthDays = daysInMonth(y, m-1 < 0 ? 11 : m-1);
+      for(let i = 0; i < firstDay; i++){
+        const dnum = prevMonthDays - firstDay + 1 + i;
+        const cell = makeCell(new Date(y, m-1, dnum), true);
+        grid.appendChild(cell);
+      }
+
+      // Current month days
+      for(let d=1; d<=totalDays; d++){
+        const cell = makeCell(new Date(y, m, d), false);
+        grid.appendChild(cell);
+      }
+
+      // Next month's leading days to complete rows (up to 42 cells)
+      const cellsSoFar = grid.children.length;
+      const remainder = (Math.ceil(cellsSoFar/7)*7) - cellsSoFar;
+      for(let i=1; i<=remainder; i++){
+        const cell = makeCell(new Date(y, m+1, i), true);
+        grid.appendChild(cell);
+      }
+    }
+
+    function makeCell(dateObj, faded){
+      const key = fmtDateKey(dateObj);
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (faded ? ' faded' : '');
+
+      const top = document.createElement('div');
+      top.className = 'date';
+      top.textContent = `${dateObj.getDate()}`;
+      cell.appendChild(top);
+
+      // Today highlight
+      const now = new Date();
+      if(dateObj.toDateString() === now.toDateString()){
+        cell.classList.add('today');
+      }
+
+      // Events preview
+      const events = getEventsFor(key);
+      if(events.length){
+        const wrap = document.createElement('div');
+        wrap.className = 'events';
+        events.slice(0,3).forEach(e => {
+          const pill = document.createElement('div');
+          pill.className = 'pill';
+          pill.title = (e.time?`[${e.time}] `:'') + e.title;
+          pill.textContent = (e.time?`${e.time} · `:'') + e.title;
+          wrap.appendChild(pill);
+        });
+        if(events.length>3){
+          const more = document.createElement('div');
+          more.className = 'pill';
+          more.textContent = `+${events.length-3} more`;
+          wrap.appendChild(more);
+        }
+        cell.appendChild(wrap);
+      }
+
+      cell.addEventListener('click', () => {
+        selectedDate = new Date(dateObj);
+        updateRightPane();
+      });
+
+      return cell;
+    }
+
+    function updateRightPane(){
+      const label = document.getElementById('selectedDateLabel');
+      label.textContent = selectedDate.toDateString();
+
+      // list
+      const key = fmtDateKey(selectedDate);
+      const list = document.getElementById('eventList');
+      const events = getEventsFor(key);
+      list.innerHTML = '';
+      if(!events.length){
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'No events yet.';
+        list.appendChild(empty);
+      } else {
+        events.forEach((e, idx) => {
+          const item = document.createElement('div');
+          item.className = 'item';
+          const left = document.createElement('div');
+          const h4 = document.createElement('h4');
+          h4.textContent = e.title;
+          const sm = document.createElement('small');
+          sm.textContent = e.time ? e.time : '—';
+          left.appendChild(h4); left.appendChild(sm);
+          const del = document.createElement('button');
+          del.textContent = 'Delete';
+          del.addEventListener('click', (ev)=>{
+            ev.stopPropagation();
+            deleteEvent(key, idx);
+            renderCalendar();
+            updateRightPane();
+          });
+          item.appendChild(left); item.appendChild(del);
+          list.appendChild(item);
+        });
+      }
+
+      // focus title input for quick add
+      document.getElementById('title').focus();
+    }
+
+    // ===== Event handlers =====
+    document.getElementById('prevBtn').addEventListener('click', ()=>{
+      viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth()-1, 1);
+      renderCalendar();
+    });
+    document.getElementById('nextBtn').addEventListener('click', ()=>{
+      viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth()+1, 1);
+      renderCalendar();
+    });
+    document.getElementById('todayBtn').addEventListener('click', ()=>{
+      viewDate = new Date();
+      selectedDate = new Date();
+      renderCalendar();
+      updateRightPane();
+    });
+
+    document.getElementById('eventForm').addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      const time = document.getElementById('time').value;
+      const notes = document.getElementById('notes').value.trim();
+      if(!title) return;
+      const key = fmtDateKey(selectedDate);
+      addEvent(key, { title, time, notes, createdAt: Date.now() });
+      e.target.reset();
+      renderCalendar();
+      updateRightPane();
+    });
+
+    // ===== Init =====
+    renderDOW();
+    renderCalendar();
+    updateRightPane();
+  </script>
+</body>
+</html>

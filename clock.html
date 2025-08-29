@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Basic Clock App</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#60a5fa;--muted:#94a3b8}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial}
+    body{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#071029 0%, #071a2a 100%);color:white}
+    .card{background:var(--card);padding:28px;border-radius:14px;box-shadow:0 8px 30px rgba(2,6,23,.6);width:320px;text-align:center}
+    .time{font-size:56px;font-weight:700;letter-spacing:1px;margin:6px 0}
+    .ampm{font-size:14px;color:var(--muted);vertical-align:middle;margin-left:6px}
+    .date{color:var(--muted);font-size:14px;margin-bottom:14px}
+    .controls{display:flex;gap:8px;justify-content:center}
+    button{background:transparent;border:1px solid rgba(255,255,255,.08);padding:8px 12px;border-radius:10px;color:#e6eef8;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    .small{font-size:12px;color:var(--muted);margin-top:10px}
+    @media (max-width:360px){.time{font-size:44px}}
+  </style>
+</head>
+<body>
+  <div class="card" role="application" aria-label="Digital clock">
+    <div id="clock">
+      <div>
+        <span id="time" class="time">00:00:00</span>
+        <span id="ampm" class="ampm" aria-hidden="true">AM</span>
+      </div>
+      <div id="date" class="date">Loading date...</div>
+    </div>
+
+    <div class="controls">
+      <button id="toggleFormat" title="Toggle 12/24 hour format">Toggle 12/24</button>
+      <button id="toggleSeconds" title="Show / hide seconds">Toggle Seconds</button>
+    </div>
+    <div class="small">(Save as <code>basic-clock-app.html</code> and open in your browser)</div>
+  </div>
+
+  <script>
+    // Settings
+    let use24Hour = false;       // default: 12-hour format
+    let showSeconds = true;      // default: show seconds
+
+    const $time = document.getElementById('time');
+    const $ampm = document.getElementById('ampm');
+    const $date = document.getElementById('date');
+    const $toggleFormat = document.getElementById('toggleFormat');
+    const $toggleSeconds = document.getElementById('toggleSeconds');
+
+    function pad(n){return n.toString().padStart(2,'0')}
+
+    function updateClock(){
+      const now = new Date();
+      let hours = now.getHours();
+      const minutes = now.getMinutes();
+      const seconds = now.getSeconds();
+
+      let ampm = '';
+      if(!use24Hour){
+        ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12 || 12; // convert 0 -> 12
+      }
+
+      const hStr = pad(hours);
+      const mStr = pad(minutes);
+      const sStr = pad(seconds);
+
+      $time.textContent = showSeconds ? `${hStr}:${mStr}:${sStr}` : `${hStr}:${mStr}`;
+      $ampm.textContent = ampm;
+      $ampm.style.display = use24Hour ? 'none' : 'inline-block';
+
+      // Date string like: Friday, Aug 29 2025
+      const opts = { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' };
+      $date.textContent = now.toLocaleDateString(undefined, opts);
+    }
+
+    // Initialize
+    updateClock();
+    // Choose interval depending on whether seconds are shown
+    let timerId = setInterval(updateClock, showSeconds ? 1000 : 60000);
+
+    // Controls
+    $toggleFormat.addEventListener('click', () => {
+      use24Hour = !use24Hour;
+      $toggleFormat.textContent = use24Hour ? 'Use 12-hour' : 'Use 24-hour';
+      updateClock();
+    });
+
+    $toggleSeconds.addEventListener('click', () => {
+      showSeconds = !showSeconds;
+      // clear and recreate interval with appropriate frequency
+      clearInterval(timerId);
+      timerId = setInterval(updateClock, showSeconds ? 1000 : 60000);
+      $toggleSeconds.textContent = showSeconds ? 'Hide Seconds' : 'Show Seconds';
+      updateClock();
+    });
+
+    // Accessibility: allow keyboard toggles
+    $toggleFormat.addEventListener('keyup', (e) => { if(e.key === 'Enter') $toggleFormat.click(); });
+    $toggleSeconds.addEventListener('keyup', (e) => { if(e.key === 'Enter') $toggleSeconds.click(); });
+  </script>
+</body>
+</html>
